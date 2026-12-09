@@ -1,0 +1,16 @@
+# Локальные секреты и персональные настройки
+js/admin.local.js
+
+# Служебные файлы
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+
+# Временные файлы редакторов
+.vscode/
+.idea/
+*.tmp
+
+# ���⮢�� 䠩�� 㡮��
+_check/

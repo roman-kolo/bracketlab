@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="BracketLab — веб-приложение для создания турнирных сеток, проведения матчей и публикации результатов киберспортивных турниров.">
+  <title>BracketLab — турнирные сетки для киберспорта</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="logo" href="index.html" aria-label="BracketLab — на главную">
+        <span class="logo__mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5h5v5H4zM4 14h5v5H4zM15 9h5v5h-5z"/><path d="M9 7.5h3v9h3"/></svg>
+        </span>
+        <span class="logo__text">Bracket<span>Lab</span></span>
+      </a>
+
+      <button class="burger" id="burger" type="button" aria-label="Меню" aria-expanded="false" aria-controls="nav">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+
+      <nav class="nav" id="nav" aria-label="Основная навигация">
+        <ul class="nav__list">
+          <li><a class="nav__link is-active" href="index.html">Главная</a></li>
+          <li><a class="nav__link" href="tournaments.html">Турниры</a></li>
+          <li><a class="nav__link" href="dashboard.html">Кабинет</a></li>
+          <li><a class="nav__link hidden" id="admin-nav" href="admin.html">Панель</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Сменить тему"></button>
+        <div id="user-area" class="row" style="gap:8px"></div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container hero__inner">
+        <div>
+          <span class="hero__badge">
+            <span class="badge badge--live">live</span>
+            Турнирный движок <b>Single Elimination</b>
+          </span>
+
+          <h1 class="hero__title">Сетки турниров<br>без таблиц в <em>Excel</em></h1>
+
+          <p class="hero__text">
+            BracketLab собирает турнирную сетку за несколько секунд: добавьте участников,
+            проведите жеребьёвку и фиксируйте счёт матчей. Победитель автоматически
+            проходит в следующий раунд, а результаты сохраняются в облаке.
+          </p>
+
+          <div class="hero__actions">
+            <a class="btn btn--primary" href="tournaments.html">
+              <span>Смотреть турниры</span>
+            </a>
+            <a class="btn btn--ghost" href="dashboard.html">
+              <span>Создать турнир</span>
+            </a>
+          </div>
+
+          <div class="hero__stats">
+            <div class="stat">
+              <div class="stat__value" id="stat-tournaments">—</div>
+              <div class="stat__label" id="stat-tournaments-label">турниров</div>
+            </div>
+            <div class="stat">
+              <div class="stat__value" id="stat-participants">—</div>
+              <div class="stat__label" id="stat-participants-label">участников</div>
+            </div>
+            <div class="stat">
+              <div class="stat__value" id="stat-matches">—</div>
+              <div class="stat__label" id="stat-matches-label">матчей сыграно</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero__visual" aria-hidden="true">
+          <div class="hero__visual-head">
+            <span class="hero__visual-title">EU5 Grand Campaign · плей-офф</span>
+            <span class="badge badge--active">идёт</span>
+          </div>
+
+          <div class="demo-bracket">
+            <div class="demo-col">
+              <div class="demo-match">
+                <span><b class="win">Brandenburg Blitz</b><i>5</i></span>
+                <span>Austria HRE<i>2</i></span>
+              </div>
+              <div class="demo-match">
+                <span>Ming Mandate<i>3</i></span>
+                <span><b class="win">Castile Colonizers</b><i>4</i></span>
+              </div>
+              <div class="demo-match">
+                <span><b class="win">Ottoman Machine</b><i>6</i></span>
+                <span>Muscovy Expansion<i>1</i></span>
+              </div>
+              <div class="demo-match">
+                <span><b class="win">France Absolutism</b><i>5</i></span>
+                <span>Polish Hussars<i>3</i></span>
+              </div>
+            </div>
+
+            <div class="demo-col">
+              <div class="demo-match">
+                <span><b class="win">Brandenburg Blitz</b><i>4</i></span>
+                <span>Castile Colonizers<i>2</i></span>
+              </div>
+              <div class="demo-match demo-match--accent">
+                <span>Ottoman Machine<i>—</i></span>
+                <span>France Absolutism<i>—</i></span>
+              </div>
+            </div>
+
+            <div class="demo-col">
+              <div class="demo-match demo-match--accent">
+                <span>Brandenburg Blitz<i>—</i></span>
+                <span>Победитель SF2<i>—</i></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section__head">
+          <div>
+            <span class="eyebrow">как это работает</span>
+            <h2 class="section__title">Четыре шага до готовой сетки</h2>
+            <p class="section__subtitle">От списка участников до опубликованного результата — без ручной расстановки пар.</p>
+          </div>
+        </div>
+
+        <div class="steps">
+          <article class="step">
+            <div class="step__num">1</div>
+            <h3>Создайте турнир</h3>
+            <p>Укажите название, дисциплину и формат. Черновик сохранится и будет доступен для редактирования.</p>
+          </article>
+          <article class="step">
+            <div class="step__num">2</div>
+            <h3>Добавьте участников</h3>
+            <p>Внесите команды или игроков списком. Номера посева определят расстановку сильнейших по разные стороны сетки.</p>
+          </article>
+          <article class="step">
+            <div class="step__num">3</div>
+            <h3>Постройте сетку</h3>
+            <p>Алгоритм сам разведёт пары, добавит технические проходы при нечётном числе участников и рассчитает раунды.</p>
+          </article>
+          <article class="step">
+            <div class="step__num">4</div>
+            <h3>Вносите счёт</h3>
+            <p>Каждый результат сразу продвигает победителя дальше. Публичная страница обновляется автоматически.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" style="padding-top:0">
+      <div class="container">
+        <div class="section__head">
+          <div>
+            <span class="eyebrow">свежие турниры</span>
+            <h2 class="section__title">Ближайшие события</h2>
+          </div>
+          <a class="btn btn--ghost btn--sm" href="tournaments.html">Все турниры →</a>
+        </div>
+        <div class="tournaments-grid" id="featured-grid" aria-live="polite">
+          <div class="skeleton skeleton-card"></div>
+          <div class="skeleton skeleton-card"></div>
+          <div class="skeleton skeleton-card"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" style="padding-top:0">
+      <div class="container">
+        <div class="admin-note">
+          <b>Безопасность по умолчанию.</b> Каждый турнир принадлежит своему владельцу:
+          изменять его может только он и администратор, а чужие приватные сетки не видны
+          никому. Доступ по ссылке защищён случайным ключом из 128 бит, пользовательские
+          строки экранируются при выводе, а счёт матча проходит проверку на клиенте и в правилах
+          Firestore.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer__inner">
+      <div class="footer__meta">
+        <strong>BracketLab</strong> · курсовая работа по МДК 09.01<br>
+        HTML · CSS · JavaScript · Firebase
+      </div>
+      <nav class="footer__links" aria-label="Навигация в подвале">
+        <a href="tournaments.html">Турниры</a>
+        <a class="hidden" id="admin-footer" href="admin.html">Панель</a>
+        <a href="https://firebase.google.com/docs" target="_blank" rel="noopener noreferrer">Документация</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script type="module" src="js/home.js"></script>
+</body>
+</html>

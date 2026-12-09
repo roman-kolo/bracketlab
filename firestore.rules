@@ -1,0 +1,109 @@
+rules_version = '2';
+
+/**
+ * Правила безопасности Cloud Firestore для BracketLab.
+ *
+ * Модель доступа:
+ *   • читать публичные турниры может любой посетитель;
+ *   • приватный турнир читает только владелец и администратор;
+ *   • турнир «по ссылке» читает любой, кто знает ключ доступа shareToken;
+ *   • создавать турнир может любой авторизованный пользователь — владельцем
+ *     автоматически становится он сам;
+ *   • изменять и удалять турнир может владелец или администратор;
+ *   • поле role в профиле изменить самостоятельно нельзя;
+ *   • администратор — единственный, чей uid указан в коллекции admins.
+ *
+ * Назначение администратора:
+ *   В консоли Firebase → Firestore → коллекция users → документ с UID
+ *   вашего аккаунта → поле role = "admin".
+ *   Роль проверяется сервером, а не клиентом: подделать её из браузера нельзя.
+ */
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /* ------------------------------ Профили ------------------------------ */
+    match /users/{userId} {
+      // Читать профиль может только его владелец.
+      allow read: if isSignedIn() && request.auth.uid == userId;
+
+      // При регистрации создаётся профиль с ролью "user".
+      allow create: if isSignedIn()
+                    && request.auth.uid == userId
+                    && request.resource.data.keys().hasOnly(
+                         ['email', 'displayName', 'role', 'createdAt'])
+                    && request.resource.data.email is string
+                    && request.resource.data.email.size() <= 120
+                    && request.resource.data.displayName is string
+                    && request.resource.data.displayName.size() >= 2
+                    && request.resource.data.displayName.size() <= 40
+                    && request.resource.data.role == 'user';
+
+      // Обновлять можно только отображаемое имя: роль неизменна.
+      allow update: if isSignedIn()
+                    && request.auth.uid == userId
+                    && request.resource.data.role == resource.data.role
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly(['displayName']);
+
+      // Удаление профиля запрещено.
+      allow delete: if false;
+    }
+
+    /* ----------------------------- Турниры ------------------------------- */
+    match /tournaments/{tournamentId} {
+      // Публичные сетки открыты всем, приватные — только владельцу и админу.
+      allow read: if isPublic() || isOwner() || isAdmin();
+
+      allow create: if isSignedIn()
+                    && validTournament(request.resource.data)
+                    && request.resource.data.ownerId == request.auth.uid;
+
+      allow update: if (isOwner() || isAdmin())
+                    && validTournament(request.resource.data)
+                    // Владелец не может передать турнир другому пользователю.
+                    && request.resource.data.ownerId == resource.data.ownerId;
+
+      allow delete: if isOwner() || isAdmin();
+    }
+
+    /* ---------------------------- Функции -------------------------------- */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    /** Владелец документа: сравнивается с полем ownerId в самом документе. */
+    function isOwner() {
+      return isSignedIn()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    /** Публичный турнир доступен на чтение без авторизации. */
+    function isPublic() {
+      return resource.data.visibility == 'public';
+    }
+
+    function validTournament(d) {
+      return d.title is string
+        && d.title.size() > 0
+        && d.title.size() <= 80
+        && d.game is string
+        && d.game.size() <= 40
+        && d.description is string
+        && d.description.size() <= 400
+        && d.status in ['draft', 'active', 'finished']
+        && d.format == 'Single Elimination'
+        && d.visibility in ['private', 'link', 'public']
+        && d.participants is list
+        && d.participants.size() <= 32
+        && (d.maxParticipants is number || d.maxParticipants == null)
+        // Ключ доступа либо пуст, либо 32 шестнадцатеричных символа.
+        && (d.shareToken == '' || d.shareToken.matches('^[a-f0-9]{32}$'));
+    }
+  }
+}

@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Административная панель BracketLab: создание турниров, управление участниками, построение сеток и внесение результатов.">
+  <title>Панель управления — BracketLab</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="logo" href="index.html" aria-label="BracketLab — на главную">
+        <span class="logo__mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5h5v5H4zM4 14h5v5H4zM15 9h5v5h-5z"/><path d="M9 7.5h3v9h3"/></svg>
+        </span>
+        <span class="logo__text">Bracket<span>Lab</span></span>
+      </a>
+
+      <button class="burger" id="burger" type="button" aria-label="Меню" aria-expanded="false" aria-controls="nav">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+
+      <nav class="nav" id="nav" aria-label="Основная навигация">
+        <ul class="nav__list">
+          <li><a class="nav__link" href="index.html">Главная</a></li>
+          <li><a class="nav__link" href="tournaments.html">Турниры</a></li>
+          <li><a class="nav__link" href="dashboard.html">Кабинет</a></li>
+          <li><a class="nav__link is-active hidden" id="admin-nav" href="admin.html">Панель</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Сменить тему"></button>
+        <div id="user-area" class="row" style="gap:8px"></div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="container">
+      <div class="page-head">
+        <span class="eyebrow">администрирование</span>
+        <h1 class="section__title">Панель управления</h1>
+        <p class="section__subtitle">Создание турниров, состав участников, построение сетки и результаты матчей.</p>
+      </div>
+
+      <!-- Экран-заглушка: показывается, пока нет прав на панель -->
+      <div id="admin-gate" class="hidden">
+        <div class="empty" style="margin-top:24px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:42px;height:42px;color:var(--accent)"><path d="M12 3l8 3v6c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+          <h3 id="gate-title">Нужен вход администратора</h3>
+          <p id="gate-text">Административная панель доступна только администратору. Войдите, чтобы продолжить.</p>
+          <button class="btn btn--primary mt-16" type="button" data-open-auth>Войти</button>
+        </div>
+      </div>
+
+      <div id="admin-app" class="hidden">
+        <div class="admin-layout mt-24">
+          <!-- Список турниров -->
+          <aside class="panel">
+            <div class="panel__head">
+              <h2 class="panel__title">Турниры</h2>
+              <button class="btn btn--primary btn--sm" type="button" id="new-tournament">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:14px;height:14px"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Создать</span>
+              </button>
+            </div>
+            <div class="panel__body">
+              <div class="tournament-list" id="tournament-list"></div>
+            </div>
+          </aside>
+
+          <!-- Рабочая область -->
+          <section class="panel">
+            <div class="panel__body">
+              <div id="editor-empty" class="empty">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                <h3>Выберите турнир</h3>
+                <p>Слева — список турниров. Создайте новый или откройте существующий для редактирования.</p>
+              </div>
+
+              <div id="editor" class="hidden">
+                <div class="row row--between" style="margin-bottom:16px">
+                  <div>
+                    <h2 class="panel__title" id="editor-title">Турнир</h2>
+                    <p class="muted mono" id="editor-id" style="font-size:12px;margin-top:2px"></p>
+                  </div>
+                  <div class="row">
+                    <a class="btn btn--ghost btn--sm" id="editor-view" href="#" target="_blank" rel="noopener noreferrer">Открыть страницу</a>
+                    <button class="btn btn--danger btn--sm" type="button" id="delete-tournament">Удалить</button>
+                  </div>
+                </div>
+
+                <div class="tabs" role="tablist">
+                  <button class="tab is-active" type="button" data-tab="main">Основные</button>
+                  <button class="tab" type="button" data-tab="participants">Участники</button>
+                  <button class="tab" type="button" data-tab="bracket">Сетка и матчи</button>
+                  <button class="tab" type="button" data-tab="access">Доступ</button>
+                  <button class="tab" type="button" data-tab="security">Безопасность</button>
+                </div>
+
+                <!-- Основные -->
+                <div class="tab-panel is-active" id="panel-main">
+                  <form class="form-grid" id="main-form" novalidate>
+                    <div class="field">
+                      <label class="field__label" for="f-title">Название турнира</label>
+                      <input class="input" id="f-title" type="text" maxlength="80" required placeholder="Europa Universalis V: Grand Campaign Cup">
+                    </div>
+                    <div class="form-row">
+                      <div class="field">
+                        <label class="field__label" for="f-game">Дисциплина</label>
+                        <input class="input" id="f-game" type="text" maxlength="40" placeholder="Europa Universalis V" list="games-list">
+                        <datalist id="games-list">
+                          <option value="Europa Universalis V"></option>
+                          <option value="Stellaris"></option>
+                          <option value="Crusader Kings III"></option>
+                          <option value="Hearts of Iron IV"></option>
+                          <option value="Victoria 3"></option>
+                          <option value="Minecraft"></option>
+                          <option value="RimWorld"></option>
+                          <option value="Kenshi"></option>
+                        </datalist>
+                      </div>
+                      <div class="field">
+                        <label class="field__label" for="f-status">Статус</label>
+                        <select class="select" id="f-status">
+                          <option value="draft">Черновик</option>
+                          <option value="active">Идёт</option>
+                          <option value="finished">Завершён</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label class="field__label" for="f-description">Описание</label>
+                      <textarea class="textarea" id="f-description" maxlength="400" placeholder="Формат, сетка дней, регламент"></textarea>
+                    </div>
+                    <p class="form-error" id="main-error" role="alert"></p>
+                    <div class="form-actions">
+                      <button class="btn btn--primary" type="submit">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:15px;height:15px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+                        <span>Сохранить</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <!-- Участники -->
+                <div class="tab-panel" id="panel-participants">
+                  <div class="admin-note">
+                    Добавляйте участников по одному. Название ограничено 40 символами,
+                    служебные символы удаляются перед сохранением.
+                  </div>
+
+                  <form class="form-row" id="participant-form" novalidate>
+                    <div class="field">
+                      <label class="field__label" for="p-name">Название команды или ник</label>
+                      <input class="input" id="p-name" type="text" maxlength="40" placeholder="Brandenburg Blitz" required>
+                    </div>
+                    <div class="field">
+                      <label class="field__label" for="p-tag">Тег (необязательно)</label>
+                      <input class="input" id="p-tag" type="text" maxlength="8" placeholder="NW" required>
+                    </div>
+                  </form>
+
+                  <p class="form-error" id="participant-error" role="alert"></p>
+
+                  <div class="row mt-16" style="margin-bottom:16px">
+                    <button class="btn btn--primary btn--sm" type="submit" form="participant-form">Добавить</button>
+                    <button class="btn btn--ghost btn--sm" type="button" id="shuffle-seeds">Перемешать посев</button>
+                    <span class="muted" id="participants-count"></span>
+                  </div>
+
+                  <div class="table-wrap">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Участник</th>
+                          <th>Тег</th>
+                          <th style="text-align:right">Действия</th>
+                        </tr>
+                      </thead>
+                      <tbody id="participants-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- Сетка -->
+                <div class="tab-panel" id="panel-bracket">
+                  <div class="admin-note">
+                    Сетка строится по стандартной олимпийской схеме. При количестве участников,
+                    не равном степени двойки, часть игроков получает технический проход.
+                  </div>
+
+                  <div class="row" style="margin-bottom:16px">
+                    <button class="btn btn--primary btn--sm" type="button" id="build-bracket">Построить сетку</button>
+                    <button class="btn btn--ghost btn--sm" type="button" id="clear-bracket">Сбросить результаты</button>
+                    <span class="muted" id="bracket-info"></span>
+                  </div>
+
+                  <div class="bracket-scroll">
+                    <div class="bracket" id="admin-bracket"></div>
+                  </div>
+                  <p class="muted no-print" style="font-size:12px;margin-top:8px">
+                    Сетку можно прокручивать по горизонтали: раунды идут слева направо.
+                  </p>
+                </div>
+
+                <!-- Доступ -->
+                <div class="tab-panel" id="panel-access">
+                  <div class="admin-note">
+                    <b>Кто видит турнир.</b> Новый турнир публичный: его можно
+                    показать кому угодно. Если сетка ещё не готова, выберите
+                    «Только по ссылке» — тогда её откроет лишь тот, кому вы
+                    отправите ссылку со случайным ключом.
+                  </div>
+
+                  <div class="access-box" id="access-summary">
+                    <div class="access-box__row">
+                      <span class="muted">Текущий режим:</span>
+                      <b id="access-state">Только я</b>
+                    </div>
+                    <div class="row mt-16">
+                      <button class="btn btn--primary btn--sm" type="button" id="open-access">Настроить доступ</button>
+                      <button class="btn btn--ghost btn--sm" type="button" id="copy-public-link">Копировать ссылку</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Безопасность -->
+                <div class="tab-panel" id="panel-security">
+                  <div class="admin-note">
+                    <b>Правила Firestore.</b> Чтение публичных сеток открыто, запись — только владельцу
+                    или администратору. Поле <span class="mono">role</span> в профиле изменить
+                    самостоятельно нельзя: это запрещено правилами.
+                  </div>
+
+                  <pre class="mono" id="rules-code" style="padding:18px;border-radius:14px;background:var(--surface-2);border:1px solid var(--border);overflow-x:auto;font-size:12.5px;line-height:1.65;white-space:pre;margin:0"></pre>
+
+                  <div class="admin-note mt-24">
+                    <b>Что уже защищено в приложении.</b>
+                    <ul style="margin:10px 0 0;padding-left:20px;display:grid;gap:6px">
+                      <li>Вывод данных только через <span class="mono">textContent</span> — защита от XSS.</li>
+                      <li>Проверка прав перед каждым изменением: чужой турнир изменить нельзя.</li>
+                      <li>Приватные турниры не попадают в каталог и не открываются по прямой ссылке.</li>
+                      <li>Доступ по ссылке защищён случайным ключом на 128 бит.</li>
+                      <li>Валидация длины строк и числовых значений до записи.</li>
+                      <li>Проверка целостности сетки перед сохранением.</li>
+                      <li>Пароли обрабатываются Firebase Authentication и не хранятся в коде.</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer__inner">
+      <div class="footer__meta"><strong>BracketLab</strong> · курсовая работа по МДК 09.01</div>
+      <nav class="footer__links" aria-label="Навигация в подвале">
+        <a href="index.html">Главная</a>
+        <a href="tournaments.html">Турниры</a>
+      </nav>
+    </div>
+  </footer>
+
+  <!-- Модальное окно редактирования счёта -->
+  <div class="modal" id="score-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="score-modal-title">
+    <div class="modal__window">
+      <div class="modal__head">
+        <div>
+          <h2 class="modal__title" id="score-modal-title">Матч</h2>
+          <p class="modal__subtitle">Ничья в плей-офф недопустима.</p>
+        </div>
+        <button class="modal__close" type="button" data-close-modal="score-modal" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="score-form" novalidate>
+        <div class="score-editor" id="score-editor"></div>
+        <p class="form-error mt-16" id="score-error" role="alert"></p>
+        <div class="form-actions">
+          <button class="btn btn--ghost" type="button" data-close-modal="score-modal">Отмена</button>
+          <button class="btn btn--primary" type="submit">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="js/admin.js"></script>
+</body>
+</html>
