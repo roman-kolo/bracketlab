@@ -727,6 +727,18 @@ export function tokenFromUrl() {
   }
 }
 
+/**
+ * Имя владельца для локального хранилища. Источник — только профиль,
+ * созданный локальной регистрацией (у него есть passwordHash). Профили,
+ * сохранённые прежними версиями из ответа Firebase Authentication, не
+ * используются: иначе данные входа снова оказались бы в localStorage.
+ */
+function localProfileName(userId) {
+  const users = readLS(LS_KEYS.users, []);
+  const profile = users.find((u) => u.uid === userId && u.passwordHash);
+  return profile ? sanitizeString(profile.displayName, 40) : '';
+}
+
 export async function saveTournament(tournament) {
   if (!state.user) throw new Error('Требуется авторизация.');
 
@@ -741,7 +753,6 @@ export async function saveTournament(tournament) {
   if (!t.createdAt) t.createdAt = t.updatedAt;
   if (!t.ownerId) {
     t.ownerId = state.user.uid;
-    t.ownerName = state.user.displayName;
   }
 
   // Ключ создаётся один раз при включении режима «по ссылке»
@@ -786,7 +797,7 @@ export async function saveTournament(tournament) {
   const index = items.findIndex((x) => x.id === t.id);
   if (index === -1) {
     t.ownerId = state.user.uid;
-    t.ownerName = state.user.displayName;
+    t.ownerName = localProfileName(state.user.uid);
     items.push(t);
   } else {
     items[index] = { ...items[index], ...t };
