@@ -112,7 +112,8 @@ python -m http.server 8087
 1. Создайте проект в [консоли Firebase](https://console.firebase.google.com/).
 2. Включите **Authentication → Sign-in method → Email/Password**.
 3. Создайте базу **Cloud Firestore** (режим production).
-4. Скопируйте параметры веб-приложения в `js/firebase-config.js`.
+4. Скопируйте параметры веб-приложения в `js/firebase-config.js`,
+   а ключ API — в `js/firebase-key.js` (файл в `.gitignore`).
 5. Опубликуйте правила безопасности:
 
 ```bash
@@ -121,6 +122,21 @@ firebase deploy --only firestore:rules
 
 6. Зарегистрируйтесь в приложении, затем в консоли Firestore откройте
    коллекцию `users`, найдите свой документ и установите `role: "admin"`.
+
+### Ключ API вне репозитория
+
+В публичном репозитории ключа нет. Схема:
+
+- локально: `js/firebase-key.js` создаётся из `js/firebase-key.example.js`
+  и содержит ваш ключ; файл в `.gitignore`;
+- на GitHub Pages: workflow `.github/workflows/pages.yml` собирает сайт и
+  подставляет ключ из секрета репозитория `FIREBASE_API_KEY` через
+  `tools/inject-key.mjs`. Без секрета сборка падает, а не публикует сайт
+  без ключа;
+- если ключа нет вовсе, приложение честно работает в локальном демо-режиме.
+
+Секрет добавляется один раз: **Settings → Secrets and variables → Actions →
+New repository secret → `FIREBASE_API_KEY`**.
 
 ### Единственный администратор
 
@@ -163,16 +179,24 @@ git remote add origin <URL репозитория>
 git push -u origin main
 ```
 
-В настройках репозитория: **Settings → Pages → Branch: main → / (root)**.
+Публикация идёт через **GitHub Actions** (`.github/workflows/pages.yml`):
+workflow собирает сайт и подставляет ключ Firebase из секрета
+`FIREBASE_API_KEY`. В настройках репозитория: **Settings → Pages →
+Source: GitHub Actions**, а секрет добавляется в
+**Settings → Secrets and variables → Actions**.
 
 ### Vercel / Netlify
 
 Импортируйте репозиторий, framework preset — **Other**, build command — пусто,
-output directory — `.` (корень проекта).
+output directory — `.` (корень проекта). Ключ Firebase задайте переменной
+окружения `FIREBASE_API_KEY` и добавьте шаг сборки
+`node tools/inject-key.mjs dist` либо создайте `js/firebase-key.js` из
+`firebase-key.example.js` в каталоге публикации.
 
-> Перед публикацией убедитесь, что `js/admin.local.js` отсутствует в индексе Git:
-> `git status --ignored`. Роль администратора в публичной сборке задаётся
-> публичным UID в `ADMIN_UIDS` (`js/firebase-config.js`).
+> Перед публикацией убедитесь, что `js/admin.local.js` и `js/firebase-key.js`
+> отсутствуют в индексе Git: `git status --ignored`. Роль администратора
+> в публичной сборке задаётся публичным UID в `ADMIN_UIDS`
+> (`js/firebase-config.js`).
 
 ---
 
@@ -195,10 +219,11 @@ output directory — `.` (корень проекта).
 
 ### API-ключ Firebase
 
-`apiKey` в `js/firebase-config.js` — публичный идентификатор веб-проекта,
-а не пароль. Он не даёт доступа к чужим данным: это проверяют Firebase
-Authentication и правила Firestore. Тем не менее ключ **обязательно
-ограничивается** в Google Cloud Console:
+Ключ API — публичный идентификатор веб-проекта, а не пароль. Он не даёт
+доступа к чужим данным: это проверяют Firebase Authentication и правила
+Firestore. В репозитории ключа нет: он внедряется при деплое из секрета
+`FIREBASE_API_KEY`. Тем не менее ключ **обязательно ограничивается**
+в Google Cloud Console:
 
 1. **Application restrictions → HTTP referrers:**
    `https://roman-kolo.github.io/*`, `https://aboba-5790f.firebaseapp.com/*`,

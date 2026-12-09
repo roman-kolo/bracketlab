@@ -10,20 +10,22 @@
 | Пароль администратора | Firebase Authentication | **Да** | В коде, репозитории и архиве отсутствует |
 | E-mail администратора | Firebase Authentication / `admin.local.js` | **Да** | В публичном коде отсутствует |
 | UID администратора | `js/firebase-config.js` (`ADMIN_UIDS`) | Нет | Публичный идентификатор, не даёт войти без пароля |
-| `apiKey` Firebase | `js/firebase-config.js` | Нет | Публичный идентификатор веб-проекта, но требует ограничений |
+| `apiKey` Firebase | Секрет GitHub Actions → `js/firebase-key.js` при деплое | **Да, в репозитории его нет** | Подставляется на этапе публикации; локально — из файла вне Git |
 | Правила Firestore | `firestore.rules` | Нет | Публичны по своей природе, проверяются на сервере |
 | Ключ доступа к турниру (`shareToken`) | Документ турнира | **Да** | 128 бит случайности, не публикуется в каталоге |
 
 **Главное:** безопасность данных обеспечивается не скрытием `apiKey`, а
 аутентификацией Firebase и правилами Firestore. Даже зная ключ, посторонний
-не прочитает чужой приватный турнир: сервер отклонит запрос.
+не прочитает чужой приватный турнир: сервер отклонит запрос. При этом сам
+ключ в репозитории не хранится: он внедряется в собранную копию сайта из
+секрета репозитория `FIREBASE_API_KEY`.
 
 ## 2. Обязательное ограничение API-ключа
 
-Ключ из `js/firebase-config.js` — это публичный идентификатор Firebase
-Web API. Он не является паролем, но если оставить его без ограничений,
-им можно пользоваться для накрутки квоты и фишинговых запросов. Поэтому
-перед публикацией ключ **обязательно** ограничивается в Google Cloud Console.
+Ключ Firebase Web API — публичный идентификатор проекта, но если оставить
+его без ограничений, им можно пользоваться для накрутки квоты и фишинговых
+запросов. Поэтому перед публикацией ключ **обязательно** ограничивается
+в Google Cloud Console.
 
 ### 2.1. Application restrictions (HTTP referrers)
 
@@ -133,6 +135,9 @@ firebase deploy --only firestore:rules
 - `js/admin.local.js` с локальными данными добавлен в `.gitignore` и
   **не публикуется**. В архив курсовой работы кладётся только пустая
   заглушка без реальных значений.
+- `js/firebase-key.js` с ключом API тоже вне Git: он создаётся локально
+  из `firebase-key.example.js`, а на GitHub Pages подставляется из секрета
+  `FIREBASE_API_KEY` на этапе деплоя.
 - В Firebase Console → Authentication → Settings → Authorized domains
   должны быть `roman-kolo.github.io` и `localhost` (для разработки).
 
@@ -175,8 +180,11 @@ firebase deploy --only firestore:rules
 
 ## 6. Чек-лист перед публикацией
 
-- [ ] `js/admin.local.js` отсутствует в Git (`git status --ignored`).
-- [ ] В репозитории нет `serviceAccountKey.json`, паролей и реальных e-mail.
+- [ ] `js/admin.local.js` и `js/firebase-key.js` отсутствуют в Git
+  (`git status --ignored`).
+- [ ] В репозитории нет `serviceAccountKey.json`, паролей, реальных e-mail
+  и ключей API.
+- [ ] Секрет `FIREBASE_API_KEY` задан в GitHub Actions.
 - [ ] Правила Firestore опубликованы.
 - [ ] В Authorized domains добавлены `roman-kolo.github.io` и `localhost`.
 - [ ] API-ключ ограничен referrers и списком API.
