@@ -5,6 +5,9 @@
  *
  * ВАЖНО: этот файл попадает в публичный репозиторий.
  * Не храните здесь пароли, персональные данные и секреты.
+ * apiKey — публичный идентификатор проекта, но его нужно ограничить
+ * в Google Cloud Console (HTTP referrers + API restrictions).
+ * Инструкция: SECURITY.md в корне проекта.
  */
 export const firebaseConfig = {
   apiKey: "AIzaSyALOpGNumrQXi_OhZHsKOxYyMXNCvn0Ceo",

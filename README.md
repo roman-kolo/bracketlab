@@ -191,6 +191,28 @@ output directory — `.` (корень проекта).
 | Некорректный ввод | Валидация длины, типов и диапазонов на клиенте и в правилах |
 | Открытая админ-панель | Guard по роли + серверная проверка `isAdmin()` |
 
+### API-ключ Firebase
+
+`apiKey` в `js/firebase-config.js` — публичный идентификатор веб-проекта,
+а не пароль. Он не даёт доступа к чужим данным: это проверяют Firebase
+Authentication и правила Firestore. Тем не менее ключ **обязательно
+ограничивается** в Google Cloud Console:
+
+1. **Application restrictions → HTTP referrers:**
+   `https://roman-kolo.github.io/bracketlab/*`, `http://localhost:8087/*`,
+   `http://127.0.0.1:8087/*`.
+2. **API restrictions:** Identity Toolkit API, Cloud Firestore API,
+   Token Service API, Firebase Installations API.
+
+Без этих ограничений ключом могут пользоваться посторонние сайты и скрипты
+для накрутки квоты. Пошаговая инструкция и чек-лист перед публикацией —
+в [SECURITY.md](SECURITY.md).
+
+> GitHub Secret Scanning помечает Firebase Web API key как «public leak».
+> Это ожидаемо для клиентского ключа. После настройки ограничений алерт
+> закрывается как **Won't fix** с пояснением, что ключ публичный, но
+> ограничен, а доступ к данным защищён правилами Firestore.
+
 ---
 
 ## Лицензия
