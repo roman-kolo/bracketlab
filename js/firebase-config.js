@@ -3,14 +3,16 @@
  * Значения берутся из консоли Firebase:
  * Project settings → Your apps → SDK setup and configuration.
  *
- * ВАЖНО: этот файл попадает в публичный репозиторий.
- * Не храните здесь пароли, персональные данные и секреты.
- * apiKey — публичный идентификатор проекта, но его нужно ограничить
- * в Google Cloud Console (HTTP referrers + API restrictions).
- * Инструкция: SECURITY.md в корне проекта.
+ * ВАЖНО: этот файл попадает в публичный репозиторий, поэтому ключа API
+ * здесь нет. Ключ подставляется отдельно:
+ *   • локально — из файла js/firebase-key.js (в .gitignore);
+ *   • на GitHub Pages — на этапе деплоя из секрета репозитория
+ *     FIREBASE_API_KEY (см. .github/workflows/pages.yml).
+ * Если ключа нет, приложение честно работает в локальном демо-режиме.
+ *
+ * Инструкция по ограничению ключа: SECURITY.md в корне проекта.
  */
 export const firebaseConfig = {
-  apiKey: "AIzaSyALOpGNumrQXi_OhZHsKOxYyMXNCvn0Ceo",
   authDomain: "aboba-5790f.firebaseapp.com",
   projectId: "aboba-5790f",
   storageBucket: "aboba-5790f.firebasestorage.app",

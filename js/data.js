@@ -7,8 +7,7 @@
    ========================================================================== */
 
 import { firebaseConfig, FORCE_LOCAL_MODE, ADMIN_UIDS } from './firebase-config.js';
-import { validateBracket } from './bracket.js';
-import {
+import { validateBracket } from './bracket.js';import {
   VISIBILITY,
   normalizeVisibility,
   canView,
@@ -28,6 +27,30 @@ import {
  */
 let ADMIN_ACCOUNT = null;
 let adminConfigLoaded = false;
+
+/** Ключ API Firebase: хранится отдельно от публичного конфига. */
+let FIREBASE_API_KEY = '';
+
+/**
+ * Загружает ключ API из необязательного файла js/firebase-key.js.
+ *
+ * В репозитории этого файла нет: локально его создаёт разработчик из
+ * firebase-key.example.js, а на GitHub Pages он подставляется при деплое из
+ * секрета репозитория (FIREBASE_API_KEY). Если файла нет, ключ остаётся
+ * пустым — приложение честно работает в локальном демо-режиме и не
+ * обращается к облаку.
+ */
+async function loadApiKey() {
+  if (FIREBASE_API_KEY) return FIREBASE_API_KEY;
+  try {
+    const mod = await import('./firebase-key.js');
+    FIREBASE_API_KEY = String(mod.FIREBASE_API_KEY || '');
+  } catch {
+    FIREBASE_API_KEY = '';
+  }
+  return FIREBASE_API_KEY;
+}
+
 
 /** Локальный запуск: только здесь может существовать непубличный конфиг. */
 function canLoadLocalAdmin() {
@@ -328,8 +351,22 @@ export function getState() {
  */
 export async function init() {
   await loadAdminConfig();
+  const apiKey = await loadApiKey();
 
   if (FORCE_LOCAL_MODE) {
+    state.mode = 'local';
+    state.user = restoreLocalSession();
+    state.ready = true;
+    await seedDemoIfEmpty();
+    notify();
+    return getState();
+  }
+
+  // Без ключа API облачный режим недоступен: Firebase не сможет выполнить
+  // ни один запрос. Это нормальная ситуация для публичной сборки без
+  // секрета — приложение работает в локальном демо-режиме.
+  if (!apiKey) {
+    console.debug('Ключ Firebase не задан, включён локальный режим.');
     state.mode = 'local';
     state.user = restoreLocalSession();
     state.ready = true;
@@ -364,7 +401,7 @@ export async function init() {
       import(`${CDN}/firebase-firestore.js`)
     ]);
 
-    state.app = appMod.initializeApp(firebaseConfig);
+    state.app = appMod.initializeApp({ ...firebaseConfig, apiKey });
     state.auth = authMod.getAuth(state.app);
     state.db = fsMod.getFirestore(state.app);
     state.sdk = { auth: authMod, fs: fsMod };

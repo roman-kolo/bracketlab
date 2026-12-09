@@ -1,5 +1,6 @@
 # Локальные секреты и персональные настройки
 js/admin.local.js
+js/firebase-key.js
 
 # Служебные файлы
 node_modules/
