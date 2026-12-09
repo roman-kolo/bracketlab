@@ -70,13 +70,20 @@ const LS_KEYS = {
   users: 'bracketlab:users'
 };
 
+/**
+ * Сессия локального режима живёт в sessionStorage: она действует только
+ * в текущей вкладке и не остаётся в долговременном хранилище. Данные
+ * Firebase здесь не сохраняются вовсе — их хранит SDK в IndexedDB.
+ */
+const SESSION_STORE = 'sessionStorage';
+
 const state = {
   mode: 'local',        // 'firebase' | 'local'
   app: null,
   db: null,
   auth: null,
   sdk: null,            // лениво загруженные функции Firestore/Auth
-  user: null,           // { uid, email, displayName, role }
+  user: null,           // { uid, displayName, role }
   ready: false
 };
 
@@ -127,25 +134,58 @@ function writeLS(key, value) {
   }
 }
 
+/* ----------------------------- Сессия ------------------------------------ */
 /**
- * Читает локальную сессию. В localStorage допускаются только сессии,
- * созданные локальным входом (source === 'local'). Данные Firebase
- * Authentication здесь не хранятся: SDK сам восстанавливает вход из
- * IndexedDB, поэтому e-mail и токены не дублируются открытым текстом.
- * Записи прежних версий удаляются при первом чтении.
+ * Сессия локального режима хранится в sessionStorage: она действует только
+ * в текущей вкладке и исчезает при её закрытии, не оставаясь в долговременном
+ * хранилище. E-mail в сессии не сохраняется — только UID, отображаемое имя
+ * и роль, которые нужны интерфейсу.
  */
-function readSession() {
-  const stored = readLS(LS_KEYS.session, null);
-  if (!stored) return null;
-  if (stored.source !== 'local') {
-    try {
-      localStorage.removeItem(LS_KEYS.session);
-    } catch {
-      // Приватный режим браузера может запрещать запись — это не критично.
-    }
+function readSessionStore() {
+  try {
+    const raw = sessionStorage.getItem(LS_KEYS.session);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
     return null;
   }
-  return stored;
+}
+
+function writeSessionStore(session) {
+  try {
+    sessionStorage.setItem(LS_KEYS.session, JSON.stringify(session));
+  } catch (e) {
+    console.warn('Не удалось сохранить сессию:', e);
+  }
+}
+
+function clearSessionStore() {
+  try {
+    sessionStorage.removeItem(LS_KEYS.session);
+  } catch {
+    // Приватный режим браузера может запрещать запись — это не критично.
+  }
+  // Записи прежних версий, где сессия лежала в localStorage, удаляются.
+  try {
+    localStorage.removeItem(LS_KEYS.session);
+  } catch {
+    // см. выше
+  }
+}
+
+/**
+ * Читает текущую сессию. Данные Firebase Authentication здесь не хранятся:
+ * SDK сам восстанавливает вход из IndexedDB. Если в localStorage осталась
+ * запись прежней версии, она удаляется.
+ */
+function readSession() {
+  try {
+    if (localStorage.getItem(LS_KEYS.session) !== null) {
+      localStorage.removeItem(LS_KEYS.session);
+    }
+  } catch {
+    // Приватный режим браузера может запрещать запись — это не критично.
+  }
+  return readSessionStore();
 }
 
 /**
@@ -333,8 +373,7 @@ export async function init() {
 
         state.user = {
           uid: fbUser.uid,
-          email: fbUser.email || '',
-          displayName: profile?.displayName || fbUser.displayName || email.split('@')[0] || 'Игрок',
+          displayName: profile?.displayName || fbUser.displayName || 'Игрок',
           role,
           source: 'firebase'
         };
@@ -415,12 +454,10 @@ export async function register({ email, password, displayName }) {
 
   const session = {
     uid: user.uid,
-    email: user.email,
     displayName: user.displayName,
-    role: user.role,
-    source: 'local'
+    role: user.role
   };
-  writeLS(LS_KEYS.session, session);
+  writeSessionStore(session);
   state.user = session;
   notify();
 }
@@ -445,15 +482,16 @@ async function tryFirebaseLogin(cleanEmail, cleanPassword) {
     if (!fbUser) return null;
 
     const email = (fbUser.email || cleanEmail).toLowerCase();
-    const displayName = fbUser.displayName || email.split('@')[0] || 'Игрок';
+    // Отображаемое имя берётся из профиля или задаётся пользователем при
+    // регистрации. E-mail и пароль в сессию не попадают.
+    const displayName = fbUser.displayName || cleanEmail.split('@')[0] || 'Игрок';
     const role = (isAdminUid(fbUser.uid) || isAdminEmail(email)) ? 'admin' : 'user';
 
     // Результат входа остаётся только в памяти. Firebase SDK сам хранит
     // токены в IndexedDB и восстанавливает сессию при перезагрузке,
-    // поэтому e-mail, UID и токены не дублируются в localStorage.
+    // поэтому e-mail и токены не дублируются в других хранилищах.
     const session = {
       uid: fbUser.uid,
-      email,
       displayName,
       role,
       source: 'firebase'
@@ -540,12 +578,10 @@ export async function login({ email, password }) {
 
   const session = {
     uid: found.uid,
-    email: found.email,
     displayName: found.displayName,
-    role: found.role,
-    source: 'local'
+    role: found.role
   };
-  writeLS(LS_KEYS.session, session);
+  writeSessionStore(session);
   state.user = session;
   notify();
 }
@@ -558,7 +594,7 @@ export async function logout() {
       console.warn('Не удалось завершить сессию Firebase:', error);
     }
   }
-  localStorage.removeItem(LS_KEYS.session);
+  clearSessionStore();
   state.user = null;
   notify();
 }
