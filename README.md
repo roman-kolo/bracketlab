@@ -8,6 +8,10 @@ BracketLab — веб-приложение для организации тур�
 **Стек:** HTML5, CSS3, JavaScript (ES-модули), Firebase Authentication, Cloud Firestore.
 **Формат сетки:** Single Elimination на 4, 8, 16 или 32 участника.
 
+**Демо:** https://roman-kolo.github.io/bracketlab/
+**Репозиторий:** https://github.com/roman-kolo/bracketlab
+**Автор:** Коломацкий Роман Станиславович, группа ДКИП-302ри.
+
 ---
 
 ## Возможности
