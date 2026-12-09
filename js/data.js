@@ -83,8 +83,23 @@ const state = {
 const listeners = new Set();
 
 /* ------------------------------- Утилиты --------------------------------- */
+/**
+ * Генерирует идентификатор на криптостойком генераторе.
+ * Math.random() для идентификаторов и ключей доступа не используется:
+ * его последовательность предсказуема и не подходит для безопасности.
+ */
+export function newId(prefix = 'id') {
+  const bytes = new Uint8Array(8);
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error('Браузер не поддерживает безопасную генерацию идентификаторов.');
+  }
+  globalThis.crypto.getRandomValues(bytes);
+  const suffix = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${prefix}_${suffix}`;
+}
+
 function uid(prefix = 'id') {
-  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  return newId(prefix);
 }
 
 function nowIso() {
@@ -110,6 +125,27 @@ function writeLS(key, value) {
   } catch (e) {
     console.warn('Не удалось сохранить данные локально:', e);
   }
+}
+
+/**
+ * Читает локальную сессию. В localStorage допускаются только сессии,
+ * созданные локальным входом (source === 'local'). Данные Firebase
+ * Authentication здесь не хранятся: SDK сам восстанавливает вход из
+ * IndexedDB, поэтому e-mail и токены не дублируются открытым текстом.
+ * Записи прежних версий удаляются при первом чтении.
+ */
+function readSession() {
+  const stored = readLS(LS_KEYS.session, null);
+  if (!stored) return null;
+  if (stored.source !== 'local') {
+    try {
+      localStorage.removeItem(LS_KEYS.session);
+    } catch {
+      // Приватный режим браузера может запрещать запись — это не критично.
+    }
+    return null;
+  }
+  return stored;
 }
 
 /**
@@ -222,7 +258,7 @@ export async function init() {
 
   if (FORCE_LOCAL_MODE) {
     state.mode = 'local';
-    state.user = readLS(LS_KEYS.session, null);
+    state.user = readSession();
     state.ready = true;
     await seedDemoIfEmpty();
     notify();
@@ -241,7 +277,7 @@ export async function init() {
 
   if (cloudUnavailable) {
     state.mode = 'local';
-    state.user = readLS(LS_KEYS.session, null);
+    state.user = readSession();
     state.ready = true;
     await seedDemoIfEmpty();
     notify();
@@ -275,40 +311,44 @@ export async function init() {
       }
     }
 
-    // Слушатель Firebase подключается только в облачном режиме:
-    // иначе его первый вызов с null затрёт локальную сессию.
-    if (state.mode === 'firebase') {
-      authMod.onAuthStateChanged(state.auth, async (fbUser) => {
-        if (fbUser) {
-          let profile = null;
+    // Слушатель Firebase работает в обоих режимах. В локальном режиме он
+    // восстанавливает вход администратора после перезагрузки: Firebase SDK
+    // сам хранит токены в IndexedDB, поэтому дублировать их в localStorage
+    // не нужно и небезопасно.
+    authMod.onAuthStateChanged(state.auth, async (fbUser) => {
+      if (fbUser) {
+        let profile = null;
+        if (state.mode === 'firebase') {
           try {
             const snap = await fsMod.getDoc(fsMod.doc(state.db, 'users', fbUser.uid));
             profile = snap.exists() ? snap.data() : null;
           } catch (e) {
             console.warn('Профиль пользователя недоступен:', e);
           }
-          const email = (fbUser.email || '').toLowerCase();
-          const role = (isAdminUid(fbUser.uid) || isAdminEmail(email))
-            ? 'admin'
-            : profile?.role === 'admin' ? 'admin' : 'user';
-
-          state.user = {
-            uid: fbUser.uid,
-            email: fbUser.email || '',
-            displayName: profile?.displayName || fbUser.displayName || email.split('@')[0] || 'Игрок',
-            role
-          };
-        } else {
-          state.user = null;
         }
-        state.ready = true;
-        notify();
-      });
-    }
+        const email = (fbUser.email || '').toLowerCase();
+        const role = (isAdminUid(fbUser.uid) || isAdminEmail(email))
+          ? 'admin'
+          : profile?.role === 'admin' ? 'admin' : 'user';
+
+        state.user = {
+          uid: fbUser.uid,
+          email: fbUser.email || '',
+          displayName: profile?.displayName || fbUser.displayName || email.split('@')[0] || 'Игрок',
+          role,
+          source: 'firebase'
+        };
+      } else {
+        // Firebase не знает пользователя — остаётся только локальная сессия.
+        state.user = readSession();
+      }
+      state.ready = true;
+      notify();
+    });
   } catch (error) {
     console.warn('Firebase недоступен, включён локальный режим:', error);
     state.mode = 'local';
-    state.user = readLS(LS_KEYS.session, null);
+    state.user = readSession();
     state.ready = true;
     notify();
   }
@@ -316,7 +356,7 @@ export async function init() {
   // Демонстрационные данные и тестовый администратор нужны до первой
   // проверки прав, поэтому готовим их сразу после выбора режима.
   if (state.mode === 'local') {
-    state.user = readLS(LS_KEYS.session, null);
+    if (!state.user) state.user = readSession();
     state.ready = true;
     await seedDemoIfEmpty();
     notify();
@@ -373,7 +413,13 @@ export async function register({ email, password, displayName }) {
   users.push(user);
   writeLS(LS_KEYS.users, users);
 
-  const session = { uid: user.uid, email: user.email, displayName: user.displayName, role: user.role };
+  const session = {
+    uid: user.uid,
+    email: user.email,
+    displayName: user.displayName,
+    role: user.role,
+    source: 'local'
+  };
   writeLS(LS_KEYS.session, session);
   state.user = session;
   notify();
@@ -402,34 +448,16 @@ async function tryFirebaseLogin(cleanEmail, cleanPassword) {
     const displayName = fbUser.displayName || email.split('@')[0] || 'Игрок';
     const role = (isAdminUid(fbUser.uid) || isAdminEmail(email)) ? 'admin' : 'user';
 
-    // Сохраняем локальный профиль без пароля: он нужен для отображения
-    // имени и для офлайн-сессии. UID существующего профиля не меняем,
-    // чтобы не потерять ссылки ownerId на турниры.
-    const users = readLS(LS_KEYS.users, []);
-    let profile = users.find((u) => u.uid === fbUser.uid)
-      || users.find((u) => u.email === email);
-
-    if (profile) {
-      profile.role = role;
-      profile.displayName = displayName;
-    } else {
-      profile = {
-        uid: fbUser.uid,
-        email,
-        displayName,
-        role
-      };
-      users.push(profile);
-    }
-    writeLS(LS_KEYS.users, users);
-
+    // Результат входа остаётся только в памяти. Firebase SDK сам хранит
+    // токены в IndexedDB и восстанавливает сессию при перезагрузке,
+    // поэтому e-mail, UID и токены не дублируются в localStorage.
     const session = {
-      uid: profile.uid,
-      email: profile.email,
+      uid: fbUser.uid,
+      email,
       displayName,
-      role
+      role,
+      source: 'firebase'
     };
-    writeLS(LS_KEYS.session, session);
     state.user = session;
     notify();
     return session;
@@ -510,7 +538,13 @@ export async function login({ email, password }) {
     writeLS(LS_KEYS.users, users);
   }
 
-  const session = { uid: found.uid, email: found.email, displayName: found.displayName, role: found.role };
+  const session = {
+    uid: found.uid,
+    email: found.email,
+    displayName: found.displayName,
+    role: found.role,
+    source: 'local'
+  };
   writeLS(LS_KEYS.session, session);
   state.user = session;
   notify();

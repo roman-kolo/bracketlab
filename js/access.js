@@ -39,16 +39,15 @@ export function normalizeVisibility(value) {
 /**
  * Генерирует ключ доступа к турниру.
  * 32 шестнадцатеричных символа (128 бит) — перебор неосуществим.
+ * Ключ создаётся только криптостойким генератором: предсказуемый ключ
+ * равносилен его отсутствию, поэтому Math.random() здесь не применяется.
  */
 export function newShareToken() {
   const bytes = new Uint8Array(16);
-  const cryptoApi = globalThis.crypto;
-  if (cryptoApi?.getRandomValues) {
-    cryptoApi.getRandomValues(bytes);
-  } else {
-    // Резервный путь для сред без Web Crypto (например, старые движки).
-    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error('Браузер не поддерживает безопасную генерацию ключей доступа.');
   }
+  globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 

@@ -418,7 +418,7 @@ async function addParticipant(event) {
   }
 
   const participant = {
-    id: `p_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    id: data.newId('p'),
     name: name.trim(),
     tag: tag.trim().slice(0, 8).toUpperCase(),
     seed: t.participants.length + 1

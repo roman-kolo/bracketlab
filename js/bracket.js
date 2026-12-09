@@ -44,8 +44,22 @@ export function normalizeSize(count) {
   return 32;
 }
 
+/**
+ * Криптостойкое случайное число в диапазоне [0, 1).
+ * Жеребьёвка определяет сетку турнира, поэтому предсказуемый генератор
+ * позволяет заранее рассчитать расстановку. Math.random() здесь не годится.
+ */
+export function secureRandom() {
+  const bytes = new Uint32Array(1);
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error('Браузер не поддерживает безопасную жеребьёвку.');
+  }
+  globalThis.crypto.getRandomValues(bytes);
+  return bytes[0] / 4294967296;
+}
+
 /** Перемешивание Фишера–Йетса (для жеребьёвки). */
-export function shuffle(array, random = Math.random) {
+export function shuffle(array, random = secureRandom) {
   const copy = [...array];
   for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = Math.floor(random() * (i + 1));
@@ -87,7 +101,7 @@ export function emptyMatches(size) {
  * @param {{shuffle?: boolean, random?: Function}} options
  */
 export function buildBracket(participants, options = {}) {
-  const { shuffle: doShuffle = false, random = Math.random } = options;
+  const { shuffle: doShuffle = false, random = secureRandom } = options;
   if (!Array.isArray(participants) || participants.length < 2) {
     throw new Error('Для построения сетки нужно минимум 2 участника.');
   }
