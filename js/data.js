@@ -6,7 +6,7 @@
    Наружу отдаёт единый API, поэтому остальной код не знает о режиме.
    ========================================================================== */
 
-import { firebaseConfig, FORCE_LOCAL_MODE } from './firebase-config.js';
+import { firebaseConfig, FORCE_LOCAL_MODE, ADMIN_UIDS } from './firebase-config.js';
 import { validateBracket } from './bracket.js';
 import {
   VISIBILITY,
@@ -29,14 +29,23 @@ import {
 let ADMIN_ACCOUNT = null;
 let adminConfigLoaded = false;
 
+/** Локальный запуск: только здесь может существовать непубличный конфиг. */
+function canLoadLocalAdmin() {
+  if (location.protocol === 'file:') return true;
+  return ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
+}
+
 async function loadAdminConfig() {
   if (adminConfigLoaded) return;
   adminConfigLoaded = true;
+  // На публичном домене файла admin.local.js заведомо нет. Проверка хоста
+  // исключает лишний запрос и ошибку 404 в консоли опубликованной сборки.
+  if (!canLoadLocalAdmin()) return;
   try {
     const mod = await import('./admin.local.js');
     if (mod.ADMIN_ACCOUNT?.email) ADMIN_ACCOUNT = mod.ADMIN_ACCOUNT;
   } catch {
-    // Файла нет — администратор задаётся только через Firestore (role: admin).
+    // Файла нет — администратор задаётся публичным UID или Firestore.
   }
 }
 
@@ -44,6 +53,12 @@ async function loadAdminConfig() {
 function isAdminEmail(email) {
   if (!ADMIN_ACCOUNT) return false;
   return String(email || '').toLowerCase() === ADMIN_ACCOUNT.email.toLowerCase();
+}
+
+/** UID из публичного списка администраторов (сам UID не является секретом). */
+function isAdminUid(value) {
+  const id = String(value || '');
+  return Array.isArray(ADMIN_UIDS) && ADMIN_UIDS.includes(id);
 }
 
 const VERSION = '11.6.0';
@@ -273,7 +288,7 @@ export async function init() {
             console.warn('Профиль пользователя недоступен:', e);
           }
           const email = (fbUser.email || '').toLowerCase();
-          const role = isAdminEmail(email)
+          const role = (isAdminUid(fbUser.uid) || isAdminEmail(email))
             ? 'admin'
             : profile?.role === 'admin' ? 'admin' : 'user';
 
@@ -364,6 +379,68 @@ export async function register({ email, password, displayName }) {
   notify();
 }
 
+/**
+ * Вход через Firebase Authentication в локальном режиме.
+ *
+ * Нужен для публичной сборки: Firestore может быть закрыт правилами,
+ * но Firebase Auth продолжает работать. Пароль проверяет сервер Firebase,
+ * поэтому в клиентском коде нет ни пароля, ни e-mail администратора.
+ * Если сети нет или аккаунт не найден — возвращает null, и вызывающий код
+ * использует локальный PBKDF2-вход.
+ */
+async function tryFirebaseLogin(cleanEmail, cleanPassword) {
+  if (!state.auth || !state.sdk?.auth?.signInWithEmailAndPassword) return null;
+
+  try {
+    const cred = await state.sdk.auth.signInWithEmailAndPassword(
+      state.auth, cleanEmail, cleanPassword
+    );
+    const fbUser = cred?.user;
+    if (!fbUser) return null;
+
+    const email = (fbUser.email || cleanEmail).toLowerCase();
+    const displayName = fbUser.displayName || email.split('@')[0] || 'Игрок';
+    const role = (isAdminUid(fbUser.uid) || isAdminEmail(email)) ? 'admin' : 'user';
+
+    // Сохраняем локальный профиль без пароля: он нужен для отображения
+    // имени и для офлайн-сессии. UID существующего профиля не меняем,
+    // чтобы не потерять ссылки ownerId на турниры.
+    const users = readLS(LS_KEYS.users, []);
+    let profile = users.find((u) => u.uid === fbUser.uid)
+      || users.find((u) => u.email === email);
+
+    if (profile) {
+      profile.role = role;
+      profile.displayName = displayName;
+    } else {
+      profile = {
+        uid: fbUser.uid,
+        email,
+        displayName,
+        role
+      };
+      users.push(profile);
+    }
+    writeLS(LS_KEYS.users, users);
+
+    const session = {
+      uid: profile.uid,
+      email: profile.email,
+      displayName,
+      role
+    };
+    writeLS(LS_KEYS.session, session);
+    state.user = session;
+    notify();
+    return session;
+  } catch (error) {
+    // Неверный пароль, отсутствие сети или аккаунта — не ошибка:
+    // ниже будет выполнена обычная локальная проверка.
+    console.debug('Firebase Auth недоступен, локальный вход:', error?.code || error);
+    return null;
+  }
+}
+
 export async function login({ email, password }) {
   const cleanEmail = sanitizeString(email, 120).toLowerCase();
   const cleanPassword = String(password || '');
@@ -372,6 +449,13 @@ export async function login({ email, password }) {
     const { signInWithEmailAndPassword } = state.sdk.auth;
     await signInWithEmailAndPassword(state.auth, cleanEmail, cleanPassword);
     return;
+  }
+
+  // В локальном режиме сначала пробуем Firebase Auth: это даёт
+  // работоспособный вход администратора на публичной ссылке.
+  if (state.auth) {
+    const viaFirebase = await tryFirebaseLogin(cleanEmail, cleanPassword);
+    if (viaFirebase) return;
   }
 
   const users = readLS(LS_KEYS.users, []);
@@ -433,9 +517,12 @@ export async function login({ email, password }) {
 }
 
 export async function logout() {
-  if (state.mode === 'firebase') {
-    await state.sdk.auth.signOut(state.auth);
-    return;
+  if (state.auth && state.sdk?.auth?.signOut) {
+    try {
+      await state.sdk.auth.signOut(state.auth);
+    } catch (error) {
+      console.warn('Не удалось завершить сессию Firebase:', error);
+    }
   }
   localStorage.removeItem(LS_KEYS.session);
   state.user = null;
