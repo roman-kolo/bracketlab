@@ -199,10 +199,14 @@ Authentication и правила Firestore. Тем не менее ключ **о
 ограничивается** в Google Cloud Console:
 
 1. **Application restrictions → HTTP referrers:**
-   `https://roman-kolo.github.io/bracketlab/*`, `http://localhost:8087/*`,
-   `http://127.0.0.1:8087/*`.
-2. **API restrictions:** Identity Toolkit API, Cloud Firestore API,
-   Token Service API, Firebase Installations API.
+   `https://roman-kolo.github.io/*`, `https://aboba-5790f.firebaseapp.com/*`,
+   `http://localhost:8080/*`, `http://127.0.0.1:8080/*`,
+   `http://localhost:8087/*`, `http://127.0.0.1:8087/*`.
+   Важен шаблон без пути: браузер отправляет в Google API только источник,
+   поэтому `https://roman-kolo.github.io/bracketlab/*` сам по себе не сработает.
+2. **API restrictions:** ключ ограничен 25 API Firebase/Google; минимально
+   необходимые — Identity Toolkit API, Cloud Firestore API, Token Service API,
+   Firebase Installations API.
 
 Без этих ограничений ключом могут пользоваться посторонние сайты и скрипты
 для накрутки квоты. Пошаговая инструкция и чек-лист перед публикацией —
