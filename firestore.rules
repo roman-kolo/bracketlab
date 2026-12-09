@@ -1,32 +1,33 @@
 rules_version = '2';
 
 /**
- * Правила безопасности Cloud Firestore для BracketLab.
+ * BracketLab: Firestore security rules.
  *
- * Модель доступа:
- *   • читать публичные турниры может любой посетитель;
- *   • приватный турнир читает только владелец и администратор;
- *   • турнир «по ссылке» читает любой, кто знает ключ доступа shareToken;
- *   • создавать турнир может любой авторизованный пользователь — владельцем
- *     автоматически становится он сам;
- *   • изменять и удалять турнир может владелец или администратор;
- *   • поле role в профиле изменить самостоятельно нельзя;
- *   • администратор — единственный, чей uid указан в коллекции admins.
+ * Access model:
+ *   - anyone can read public tournaments;
+ *   - a private tournament is readable only by its owner and the administrator;
+ *   - a "link" tournament is readable by anyone who knows its shareToken;
+ *   - any signed-in user can create a tournament and becomes its owner;
+ *   - only the owner or the administrator can update or delete a tournament;
+ *   - the role field of a profile cannot be changed by the user;
+ *   - the only administrator is the account with the UID below (RomanKolo).
  *
- * Назначение администратора:
- *   В консоли Firebase → Firestore → коллекция users → документ с UID
- *   вашего аккаунта → поле role = "admin".
- *   Роль проверяется сервером, а не клиентом: подделать её из браузера нельзя.
+ * The UID is public: it is also present in the client configuration, and it
+ * does not allow signing in without the password. The password itself is
+ * verified by Firebase Authentication on the server.
+ *
+ * Comments in this file are ASCII-only on purpose: the Firebase console
+ * editor is used to publish the rules, and it must not distort the source.
  */
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    /* ------------------------------ Профили ------------------------------ */
+    /* ------------------------------ Profiles ----------------------------- */
     match /users/{userId} {
-      // Читать профиль может только его владелец.
+      // Only the owner can read a profile document.
       allow read: if isSignedIn() && request.auth.uid == userId;
 
-      // При регистрации создаётся профиль с ролью "user".
+      // Registration creates a profile with the role "user".
       allow create: if isSignedIn()
                     && request.auth.uid == userId
                     && request.resource.data.keys().hasOnly(
@@ -38,20 +39,20 @@ service cloud.firestore {
                     && request.resource.data.displayName.size() <= 40
                     && request.resource.data.role == 'user';
 
-      // Обновлять можно только отображаемое имя: роль неизменна.
+      // Only the display name can be updated; the role is immutable.
       allow update: if isSignedIn()
                     && request.auth.uid == userId
                     && request.resource.data.role == resource.data.role
                     && request.resource.data.diff(resource.data)
                          .affectedKeys().hasOnly(['displayName']);
 
-      // Удаление профиля запрещено.
+      // Deleting a profile is not allowed.
       allow delete: if false;
     }
 
-    /* ----------------------------- Турниры ------------------------------- */
+    /* ----------------------------- Tournaments --------------------------- */
     match /tournaments/{tournamentId} {
-      // Публичные сетки открыты всем, приватные — только владельцу и админу.
+      // Public brackets are open to everyone; private ones to owner and admin.
       allow read: if isPublic() || isOwner() || isAdmin();
 
       allow create: if isSignedIn()
@@ -60,30 +61,33 @@ service cloud.firestore {
 
       allow update: if (isOwner() || isAdmin())
                     && validTournament(request.resource.data)
-                    // Владелец не может передать турнир другому пользователю.
+                    // The owner cannot transfer the tournament to someone else.
                     && request.resource.data.ownerId == resource.data.ownerId;
 
       allow delete: if isOwner() || isAdmin();
     }
 
-    /* ---------------------------- Функции -------------------------------- */
+    /* ------------------------------ Functions ---------------------------- */
     function isSignedIn() {
       return request.auth != null;
     }
 
+    /**
+     * The administrator of BracketLab: the only account with this UID.
+     * Public identifier, not a secret; the password is checked by Firebase.
+     */
     function isAdmin() {
       return isSignedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        && request.auth.uid == '9N1N8g3qIsW0ShJvFLS0aszftBA3';
     }
 
-    /** Владелец документа: сравнивается с полем ownerId в самом документе. */
+    /** Document owner: compared with the ownerId field of the document. */
     function isOwner() {
       return isSignedIn()
         && resource.data.ownerId == request.auth.uid;
     }
 
-    /** Публичный турнир доступен на чтение без авторизации. */
+    /** A public tournament is readable without authentication. */
     function isPublic() {
       return resource.data.visibility == 'public';
     }
@@ -102,7 +106,7 @@ service cloud.firestore {
         && d.participants is list
         && d.participants.size() <= 32
         && (d.maxParticipants is number || d.maxParticipants == null)
-        // Ключ доступа либо пуст, либо 32 шестнадцатеричных символа.
+        // The access key is either empty or exactly 32 hex characters.
         && (d.shareToken == '' || d.shareToken.matches('^[a-f0-9]{32}$'));
     }
   }

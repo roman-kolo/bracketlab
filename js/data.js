@@ -77,15 +77,27 @@ const LS_KEYS = {
  */
 const SESSION_STORE = 'sessionStorage';
 
+/** Максимум документов, читаемых одним запросом списка. */
+const FIRESTORE_QUERY_LIMIT = 100;
+
 const state = {
   mode: 'local',        // 'firebase' | 'local'
   app: null,
   db: null,
   auth: null,
   sdk: null,            // лениво загруженные функции Firestore/Auth
-  user: null,           // { uid, displayName, role }
+  user: null,           // { uid, displayName, role } — пользователь интерфейса
   ready: false
 };
+
+/**
+ * Личность локального режима. Хранится отдельно от state.user: в облачном
+ * режиме state.user описывает пользователя Firebase, и его идентификатор
+ * не должен попадать в локальное хранилище. Поэтому все записи в
+ * localStorage выполняются только от имени localIdentity, которая берётся
+ * исключительно из локальной сессии или локальной регистрации.
+ */
+let localIdentity = null;
 
 const listeners = new Set();
 
@@ -186,6 +198,27 @@ function readSession() {
     // Приватный режим браузера может запрещать запись — это не критично.
   }
   return readSessionStore();
+}
+
+/**
+ * Приводит сессию к личности локального режима. Значение используется
+ * только для записей в localStorage и никогда не берётся из ответа Firebase.
+ */
+function toLocalIdentity(session) {
+  if (!session?.uid) return null;
+  return { uid: session.uid, displayName: session.displayName || 'Игрок' };
+}
+
+/**
+ * Читает локальную сессию и одновременно обновляет localIdentity.
+ * Это единственный путь, которым локальная личность попадает в state и в
+ * localIdentity: и локальная сессия, и локальная регистрация хранятся в
+ * localStorage, поэтому данные Firebase в локальные записи не попадают.
+ */
+function restoreLocalSession() {
+  const session = readSession();
+  localIdentity = toLocalIdentity(session);
+  return session;
 }
 
 /**
@@ -298,7 +331,7 @@ export async function init() {
 
   if (FORCE_LOCAL_MODE) {
     state.mode = 'local';
-    state.user = readSession();
+    state.user = restoreLocalSession();
     state.ready = true;
     await seedDemoIfEmpty();
     notify();
@@ -317,7 +350,7 @@ export async function init() {
 
   if (cloudUnavailable) {
     state.mode = 'local';
-    state.user = readSession();
+    state.user = restoreLocalSession();
     state.ready = true;
     await seedDemoIfEmpty();
     notify();
@@ -339,10 +372,16 @@ export async function init() {
 
     // Проверка доступа к данным: если правила Firestore закрыты,
     // приложение переключается в локальный режим вместо пустого экрана.
+    // Запрос намеренно совпадает с разрешённым правилами: гость может читать
+    // публичные турниры, поэтому успешный ответ означает рабочий канал.
     // Сообщение выводится через console.debug: это ожидаемый сценарий
     // (демонстрация без облака), а не ошибка приложения.
     try {
-      await fsMod.getDocs(fsMod.query(fsMod.collection(state.db, 'tournaments'), fsMod.limit(1)));
+      await fsMod.getDocs(fsMod.query(
+        fsMod.collection(state.db, 'tournaments'),
+        fsMod.where('visibility', '==', 'public'),
+        fsMod.limit(1)
+      ));
     } catch (probeError) {
       const code = String(probeError?.code || '');
       if (code.includes('permission-denied') || code.includes('unavailable')) {
@@ -351,20 +390,25 @@ export async function init() {
       }
     }
 
-    // Слушатель Firebase работает в обоих режимах. В локальном режиме он
-    // восстанавливает вход администратора после перезагрузки: Firebase SDK
-    // сам хранит токены в IndexedDB, поэтому дублировать их в localStorage
-    // не нужно и небезопасно.
+    // Слушатель Firebase действует только в облачном режиме. В локальном
+    // режиме личность Firebase не используется вообще: её идентификатор не
+    // должен попадать ни в локальную сессию, ни в локальные турниры.
+    // Токены SDK хранит сам в IndexedDB, поэтому дублировать их не нужно.
     authMod.onAuthStateChanged(state.auth, async (fbUser) => {
+      if (state.mode !== 'firebase') {
+        state.user = restoreLocalSession();
+        state.ready = true;
+        notify();
+        return;
+      }
+
       if (fbUser) {
         let profile = null;
-        if (state.mode === 'firebase') {
-          try {
-            const snap = await fsMod.getDoc(fsMod.doc(state.db, 'users', fbUser.uid));
-            profile = snap.exists() ? snap.data() : null;
-          } catch (e) {
-            console.warn('Профиль пользователя недоступен:', e);
-          }
+        try {
+          const snap = await fsMod.getDoc(fsMod.doc(state.db, 'users', fbUser.uid));
+          profile = snap.exists() ? snap.data() : null;
+        } catch (e) {
+          console.warn('Профиль пользователя недоступен:', e);
         }
         const email = (fbUser.email || '').toLowerCase();
         const role = (isAdminUid(fbUser.uid) || isAdminEmail(email))
@@ -378,8 +422,7 @@ export async function init() {
           source: 'firebase'
         };
       } else {
-        // Firebase не знает пользователя — остаётся только локальная сессия.
-        state.user = readSession();
+        state.user = null;
       }
       state.ready = true;
       notify();
@@ -387,7 +430,7 @@ export async function init() {
   } catch (error) {
     console.warn('Firebase недоступен, включён локальный режим:', error);
     state.mode = 'local';
-    state.user = readSession();
+    state.user = restoreLocalSession();
     state.ready = true;
     notify();
   }
@@ -395,7 +438,7 @@ export async function init() {
   // Демонстрационные данные и тестовый администратор нужны до первой
   // проверки прав, поэтому готовим их сразу после выбора режима.
   if (state.mode === 'local') {
-    if (!state.user) state.user = readSession();
+    if (!state.user) state.user = restoreLocalSession();
     state.ready = true;
     await seedDemoIfEmpty();
     notify();
@@ -423,12 +466,13 @@ export async function register({ email, password, displayName }) {
     const cred = await createUserWithEmailAndPassword(state.auth, cleanEmail, cleanPassword);
     await updateProfile(cred.user, { displayName: cleanName });
     try {
-      // Роль 'admin' может получить только адрес из локального файла;
-      // остальные аккаунты создаются с ролью 'user'.
+      // Клиент всегда создаёт профиль с ролью 'user': правила Firestore
+      // не позволяют выдать себе роль администратора из браузера.
+      // Администратор определяется по UID, а не по полю профиля.
       await fs.setDoc(fs.doc(state.db, 'users', cred.user.uid), {
         email: cleanEmail,
         displayName: cleanName,
-        role: isAdminEmail(cleanEmail) ? 'admin' : 'user',
+        role: 'user',
         createdAt: fs.serverTimestamp()
       });
     } catch (e) {
@@ -458,53 +502,36 @@ export async function register({ email, password, displayName }) {
     role: user.role
   };
   writeSessionStore(session);
+  localIdentity = toLocalIdentity(session);
   state.user = session;
   notify();
 }
 
 /**
- * Вход через Firebase Authentication в локальном режиме.
+ * Вход в облачном режиме.
  *
- * Нужен для публичной сборки: Firestore может быть закрыт правилами,
- * но Firebase Auth продолжает работать. Пароль проверяет сервер Firebase,
- * поэтому в клиентском коде нет ни пароля, ни e-mail администратора.
- * Если сети нет или аккаунт не найден — возвращает null, и вызывающий код
- * использует локальный PBKDF2-вход.
+ * Используется только когда Firestore доступен: пароль проверяет сервер
+ * Firebase, поэтому в клиентском коде нет ни пароля, ни e-mail
+ * администратора. В локальном режиме эта функция не вызывается: личность
+ * Firebase не должна смешиваться с локальным хранилищем.
  */
-async function tryFirebaseLogin(cleanEmail, cleanPassword) {
-  if (!state.auth || !state.sdk?.auth?.signInWithEmailAndPassword) return null;
+async function firebaseLogin(cleanEmail, cleanPassword) {
+  const cred = await state.sdk.auth.signInWithEmailAndPassword(
+    state.auth, cleanEmail, cleanPassword
+  );
+  const fbUser = cred?.user;
+  if (!fbUser) throw new Error('Не удалось выполнить вход.');
 
-  try {
-    const cred = await state.sdk.auth.signInWithEmailAndPassword(
-      state.auth, cleanEmail, cleanPassword
-    );
-    const fbUser = cred?.user;
-    if (!fbUser) return null;
+  const email = (fbUser.email || cleanEmail).toLowerCase();
+  const displayName = fbUser.displayName || cleanEmail.split('@')[0] || 'Игрок';
+  const role = isAdminUid(fbUser.uid) || isAdminEmail(email) ? 'admin' : 'user';
 
-    const email = (fbUser.email || cleanEmail).toLowerCase();
-    // Отображаемое имя берётся из профиля или задаётся пользователем при
-    // регистрации. E-mail и пароль в сессию не попадают.
-    const displayName = fbUser.displayName || cleanEmail.split('@')[0] || 'Игрок';
-    const role = (isAdminUid(fbUser.uid) || isAdminEmail(email)) ? 'admin' : 'user';
-
-    // Результат входа остаётся только в памяти. Firebase SDK сам хранит
-    // токены в IndexedDB и восстанавливает сессию при перезагрузке,
-    // поэтому e-mail и токены не дублируются в других хранилищах.
-    const session = {
-      uid: fbUser.uid,
-      displayName,
-      role,
-      source: 'firebase'
-    };
-    state.user = session;
-    notify();
-    return session;
-  } catch (error) {
-    // Неверный пароль, отсутствие сети или аккаунта — не ошибка:
-    // ниже будет выполнена обычная локальная проверка.
-    console.debug('Firebase Auth недоступен, локальный вход:', error?.code || error);
-    return null;
-  }
+  // Результат входа остаётся только в памяти. Firebase SDK сам хранит
+  // токены в IndexedDB и восстанавливает сессию при перезагрузке,
+  // поэтому e-mail и токены не дублируются в других хранилищах.
+  state.user = { uid: fbUser.uid, displayName, role, source: 'firebase' };
+  notify();
+  return state.user;
 }
 
 export async function login({ email, password }) {
@@ -512,18 +539,13 @@ export async function login({ email, password }) {
   const cleanPassword = String(password || '');
 
   if (state.mode === 'firebase') {
-    const { signInWithEmailAndPassword } = state.sdk.auth;
-    await signInWithEmailAndPassword(state.auth, cleanEmail, cleanPassword);
+    await firebaseLogin(cleanEmail, cleanPassword);
     return;
   }
 
-  // В локальном режиме сначала пробуем Firebase Auth: это даёт
-  // работоспособный вход администратора на публичной ссылке.
-  if (state.auth) {
-    const viaFirebase = await tryFirebaseLogin(cleanEmail, cleanPassword);
-    if (viaFirebase) return;
-  }
-
+  // Локальный режим работает только с локальными учётными записями.
+  // Firebase Authentication здесь не используется: его ответ содержит
+  // идентификатор пользователя, которому не место в локальном хранилище.
   const users = readLS(LS_KEYS.users, []);
   let found = users.find((u) => u.email === cleanEmail);
 
@@ -582,12 +604,13 @@ export async function login({ email, password }) {
     role: found.role
   };
   writeSessionStore(session);
+  localIdentity = toLocalIdentity(session);
   state.user = session;
   notify();
 }
 
 export async function logout() {
-  if (state.auth && state.sdk?.auth?.signOut) {
+  if (state.auth && state.sdk?.auth?.signOut && state.mode === 'firebase') {
     try {
       await state.sdk.auth.signOut(state.auth);
     } catch (error) {
@@ -595,6 +618,7 @@ export async function logout() {
     }
   }
   clearSessionStore();
+  localIdentity = null;
   state.user = null;
   notify();
 }
@@ -659,16 +683,63 @@ function normalizeTournament(raw) {
  * Гость получает публичные, пользователь — ещё и собственные,
  * администратор — все. Турниры «по ссылке» в общий список не попадают:
  * они открываются только по прямой ссылке с ключом.
+ *
+ * Читать всю коллекцию нельзя: правила проверяют каждое объявление по
+ * отдельности, поэтому нефильтрованный запрос отклоняется сервером.
+ * Вместо этого выполняются запросы, каждый из которых правилам заведомо
+ * удовлетворяет: публичные турниры и собственные турниры пользователя.
  */
 export async function listTournaments() {
   let all;
   if (state.mode === 'firebase') {
     const fs = state.sdk.fs;
-    const snap = await fs.getDocs(fs.collection(state.db, 'tournaments'));
-    all = [];
-    snap.forEach((docSnap) => {
-      all.push(normalizeTournament({ id: docSnap.id, ...docSnap.data() }));
+    const found = new Map();
+    const put = (snap) => {
+      snap.forEach((docSnap) => {
+        found.set(docSnap.id, normalizeTournament({ id: docSnap.id, ...docSnap.data() }));
+      });
+    };
+
+    const requests = [
+      fs.getDocs(fs.query(
+        fs.collection(state.db, 'tournaments'),
+        fs.where('visibility', '==', 'public'),
+        fs.limit(FIRESTORE_QUERY_LIMIT)
+      ))
+    ];
+    if (state.user?.uid) {
+      requests.push(fs.getDocs(fs.query(
+        fs.collection(state.db, 'tournaments'),
+        fs.where('ownerId', '==', state.user.uid),
+        fs.limit(FIRESTORE_QUERY_LIMIT)
+      )));
+    }
+
+    const results = await Promise.allSettled(requests);
+    let failed = false;
+    results.forEach((result) => {
+      if (result.status === 'fulfilled') put(result.value);
+      else failed = true;
     });
+
+    // Администратору правила разрешают читать коллекцию целиком: проверка
+    // роли не зависит от документа, поэтому такой запрос допустим.
+    if (isAdmin()) {
+      try {
+        put(await fs.getDocs(fs.query(
+          fs.collection(state.db, 'tournaments'),
+          fs.limit(FIRESTORE_QUERY_LIMIT)
+        )));
+        failed = false;
+      } catch (error) {
+        console.warn('Полный список турниров недоступен:', error);
+      }
+    }
+
+    if (failed && found.size === 0) {
+      throw new Error('Не удалось загрузить турниры.');
+    }
+    all = Array.from(found.values());
   } else {
     all = readLS(LS_KEYS.tournaments, []).map(normalizeTournament);
   }
@@ -751,9 +822,6 @@ export async function saveTournament(tournament) {
 
   t.updatedAt = nowIso();
   if (!t.createdAt) t.createdAt = t.updatedAt;
-  if (!t.ownerId) {
-    t.ownerId = state.user.uid;
-  }
 
   // Ключ создаётся один раз при включении режима «по ссылке»
   // и сохраняется, чтобы ранее отправленные ссылки не переставали работать.
@@ -793,11 +861,16 @@ export async function saveTournament(tournament) {
     return t;
   }
 
+  // Локальная запись выполняется только от имени локальной личности:
+  // идентификатор из облачного профиля в localStorage не попадает.
+  if (!localIdentity?.uid) throw new Error('Требуется локальная авторизация.');
+  const owner = localIdentity;
+
   const items = readLS(LS_KEYS.tournaments, []);
   const index = items.findIndex((x) => x.id === t.id);
   if (index === -1) {
-    t.ownerId = state.user.uid;
-    t.ownerName = localProfileName(state.user.uid);
+    t.ownerId = owner.uid;
+    t.ownerName = localProfileName(owner.uid);
     items.push(t);
   } else {
     items[index] = { ...items[index], ...t };
@@ -826,49 +899,14 @@ export async function deleteTournament(id) {
 
 /* ---------------------------- Демо-данные -------------------------------- */
 /**
- * Наполняет приложение примерами при первом запуске локального режима,
- * чтобы защита проходила даже без интернета.
+ * Возвращает демонстрационные турниры. Все они — только по играм Paradox:
+ * EU5, Stellaris, CK3, HOI4 и Victoria 3.
  *
- * Демонстрационные турниры принадлежат администратору: это его витрина.
- * Пользователь, который зарегистрируется сам, увидит только публичные
- * примеры и собственные работы — чужие черновики ему недоступны.
+ * Функция чистая: каждый вызов создаёт новый массив, поэтому записи можно
+ * безопасно подготавливать и для локального режима, и для публикации в облако.
  */
-export async function seedDemoIfEmpty() {
-  if (state.mode !== 'local') return;
-
-  // Единственный администратор создаётся только из локального непубличного
-  // файла admin.local.js. В публичной версии его нет, поэтому личные данные
-  // не попадают ни в репозиторий, ни в собранный сайт.
-  if (ADMIN_ACCOUNT) {
-    const users = readLS(LS_KEYS.users, []);
-    if (!users.some((u) => u.email === ADMIN_ACCOUNT.email.toLowerCase())) {
-      users.push({
-        uid: 'u_admin',
-        email: ADMIN_ACCOUNT.email.toLowerCase(),
-        displayName: ADMIN_ACCOUNT.displayName || 'Администратор',
-        passwordHash: await hashPassword(ADMIN_ACCOUNT.password),
-        role: 'admin'
-      });
-      writeLS(LS_KEYS.users, users);
-    }
-  }
-
-  const items = readLS(LS_KEYS.tournaments, []);
-
-  // Миграция: ранняя версия сохраняла турнир с id = null, из-за чего
-  // он не открывался по ссылке. Присваиваем таким записям идентификатор.
-  let repaired = 0;
-  for (const item of items) {
-    if (!item.id) {
-      item.id = uid('t');
-      repaired += 1;
-    }
-  }
-  if (repaired) writeLS(LS_KEYS.tournaments, items);
-
-  if (items.length) return;
-
-  const demo = [
+export function demoData() {
+  return [
     {
       id: 'demo_eu5_cup',
       title: 'Europa Universalis V: Grand Campaign Cup',
@@ -956,10 +994,151 @@ export async function seedDemoIfEmpty() {
         { id: 'd4', name: 'Seljuk Sultanate', tag: 'SEL', seed: 4 }
       ],
       bracket: null
+    },
+    {
+      id: 'demo_hoi4_front',
+      title: 'Hearts of Iron IV: Eastern Front Cup',
+      game: 'Hearts of Iron IV',
+      description: 'Кубок по HOI4 на историческом сценарии 1939 года: четыре команды, один матч на вылет. Победа — по капитуляции противника.',
+      format: 'Single Elimination',
+      status: 'active',
+      maxParticipants: 4,
+      visibility: VISIBILITY.PUBLIC,
+      shareToken: '',
+      ownerId: 'u_admin',
+      ownerName: 'RomanKolo',
+      participants: [
+        { id: 'h1', name: 'Soviet Command', tag: 'SOV', seed: 1 },
+        { id: 'h2', name: 'Wehrmacht Group', tag: 'GER', seed: 2 },
+        { id: 'h3', name: 'Allied Expeditionary', tag: 'ALL', seed: 3 },
+        { id: 'h4', name: 'Italian High Command', tag: 'ITA', seed: 4 }
+      ],
+      bracket: {
+        size: 4,
+        rounds: 2,
+        matches: [
+          { id: 'r0s0', round: 0, slot: 0, p1: { id: 'h1', name: 'Soviet Command', tag: 'SOV' }, p2: { id: 'h4', name: 'Italian High Command', tag: 'ITA' }, score1: 3, score2: 1, winner: 'h1', status: 'finished' },
+          { id: 'r0s1', round: 0, slot: 1, p1: { id: 'h2', name: 'Wehrmacht Group', tag: 'GER' }, p2: { id: 'h3', name: 'Allied Expeditionary', tag: 'ALL' }, score1: null, score2: null, winner: null, status: 'ready' },
+          { id: 'r1s0', round: 1, slot: 0, p1: { id: 'h1', name: 'Soviet Command', tag: 'SOV' }, p2: null, score1: null, score2: null, winner: null, status: 'pending' }
+        ],
+        champion: null
+      }
+    },
+    {
+      id: 'demo_victoria3_economy',
+      title: 'Victoria 3: Industrial Power League',
+      game: 'Victoria 3',
+      description: 'Экономическая лига по Victoria 3: восемь держав соревнуются за уровень жизни и промышленную мощь к 1900 году.',
+      format: 'Single Elimination',
+      status: 'finished',
+      maxParticipants: 8,
+      visibility: VISIBILITY.PUBLIC,
+      shareToken: '',
+      ownerId: 'u_admin',
+      ownerName: 'RomanKolo',
+      participants: [
+        { id: 'v1', name: 'Great Britain', tag: 'GBR', seed: 1 },
+        { id: 'v2', name: 'Prussia', tag: 'PRU', seed: 2 },
+        { id: 'v3', name: 'France', tag: 'FRA', seed: 3 },
+        { id: 'v4', name: 'Austria', tag: 'AUS', seed: 4 },
+        { id: 'v5', name: 'Russia', tag: 'RUS', seed: 5 },
+        { id: 'v6', name: 'United States', tag: 'USA', seed: 6 },
+        { id: 'v7', name: 'Japan', tag: 'JAP', seed: 7 },
+        { id: 'v8', name: 'Ottoman Empire', tag: 'OTT', seed: 8 }
+      ],
+      bracket: {
+        size: 8,
+        rounds: 3,
+        matches: [
+          { id: 'r0s0', round: 0, slot: 0, p1: { id: 'v1', name: 'Great Britain', tag: 'GBR' }, p2: { id: 'v8', name: 'Ottoman Empire', tag: 'OTT' }, score1: 4, score2: 1, winner: 'v1', status: 'finished' },
+          { id: 'r0s1', round: 0, slot: 1, p1: { id: 'v4', name: 'Austria', tag: 'AUS' }, p2: { id: 'v5', name: 'Russia', tag: 'RUS' }, score1: 2, score2: 3, winner: 'v5', status: 'finished' },
+          { id: 'r0s2', round: 0, slot: 2, p1: { id: 'v2', name: 'Prussia', tag: 'PRU' }, p2: { id: 'v7', name: 'Japan', tag: 'JAP' }, score1: 4, score2: 2, winner: 'v2', status: 'finished' },
+          { id: 'r0s3', round: 0, slot: 3, p1: { id: 'v3', name: 'France', tag: 'FRA' }, p2: { id: 'v6', name: 'United States', tag: 'USA' }, score1: 1, score2: 3, winner: 'v6', status: 'finished' },
+          { id: 'r1s0', round: 1, slot: 0, p1: { id: 'v1', name: 'Great Britain', tag: 'GBR' }, p2: { id: 'v5', name: 'Russia', tag: 'RUS' }, score1: 3, score2: 2, winner: 'v1', status: 'finished' },
+          { id: 'r1s1', round: 1, slot: 1, p1: { id: 'v2', name: 'Prussia', tag: 'PRU' }, p2: { id: 'v6', name: 'United States', tag: 'USA' }, score1: 2, score2: 1, winner: 'v2', status: 'finished' },
+          { id: 'r2s0', round: 2, slot: 0, p1: { id: 'v1', name: 'Great Britain', tag: 'GBR' }, p2: { id: 'v2', name: 'Prussia', tag: 'PRU' }, score1: 1, score2: 3, winner: 'v2', status: 'finished' }
+        ],
+        champion: 'v2'
+      }
     }
   ];
+}
 
-  writeLS(LS_KEYS.tournaments, demo);
+/**
+ * Наполняет приложение примерами при первом запуске локального режима,
+ * чтобы защита проходила даже без интернета.
+ *
+ * Демонстрационные турниры принадлежат администратору: это его витрина.
+ * Пользователь, который зарегистрируется сам, увидит только публичные
+ * примеры и собственные работы — чужие черновики ему недоступны.
+ */
+export async function seedDemoIfEmpty() {
+  if (state.mode !== 'local') return;
+
+  // Единственный администратор создаётся только из локального непубличного
+  // файла admin.local.js. В публичной версии его нет, поэтому личные данные
+  // не попадают ни в репозиторий, ни в собранный сайт.
+  if (ADMIN_ACCOUNT) {
+    const users = readLS(LS_KEYS.users, []);
+    if (!users.some((u) => u.email === ADMIN_ACCOUNT.email.toLowerCase())) {
+      users.push({
+        uid: 'u_admin',
+        email: ADMIN_ACCOUNT.email.toLowerCase(),
+        displayName: ADMIN_ACCOUNT.displayName || 'Администратор',
+        passwordHash: await hashPassword(ADMIN_ACCOUNT.password),
+        role: 'admin'
+      });
+      writeLS(LS_KEYS.users, users);
+    }
+  }
+
+  const items = readLS(LS_KEYS.tournaments, []);
+
+  // Миграция: ранняя версия сохраняла турнир с id = null, из-за чего
+  // он не открывался по ссылке. Присваиваем таким записям идентификатор.
+  let repaired = 0;
+  for (const item of items) {
+    if (!item.id) {
+      item.id = uid('t');
+      repaired += 1;
+    }
+  }
+  if (repaired) writeLS(LS_KEYS.tournaments, items);
+
+  if (items.length) return;
+
+  writeLS(LS_KEYS.tournaments, demoData());
+}
+
+/**
+ * Публикует демонстрационные турниры в Firestore.
+ *
+ * Выполняется только администратором: правила Firestore разрешают ему
+ * создавать и изменять документы. Повторный вызов безопасен — турниры
+ * записываются по фиксированным идентификаторам, поэтому дубликатов нет.
+ * Возвращает количество записанных турниров.
+ */
+export async function publishDemoTournaments() {
+  if (state.mode !== 'firebase') {
+    throw new Error('Публикация демо-данных доступна только в облачном режиме.');
+  }
+  if (!isAdmin()) throw new Error('Требуются права администратора.');
+
+  const fs = state.sdk.fs;
+  const items = demoData();
+  const batch = fs.writeBatch(state.db);
+
+  items.forEach((item) => {
+    const docRef = fs.doc(state.db, 'tournaments', item.id);
+    const payload = { ...item, ownerId: state.user.uid, ownerName: state.user.displayName };
+    delete payload.id;
+    payload.createdAt = fs.serverTimestamp();
+    payload.updatedAt = fs.serverTimestamp();
+    batch.set(docRef, payload, { merge: true });
+  });
+
+  await batch.commit();
+  return items.length;
 }
 
 /** Текущий режим работы (для индикатора в интерфейсе). */
